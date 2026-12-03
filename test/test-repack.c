@@ -251,6 +251,79 @@ TEST (repack, v2_payload_byteorder)
   repack_roundtrip ("data/reference-testdata-steim2-LE.mseed2", 2);
 }
 
+/* Repack a v3 record after its extra headers change size; the payload must
+ * be taken from the raw record at its original offset.  With 'replace' the
+ * existing extra headers are discarded before setting a new one. */
+static void
+repack_extra_resize (const char *path, int replace)
+{
+  MS3Record *msr = NULL;
+  MS3Record *parsed = NULL;
+  char buffer[8192];
+  double correction = -1.5;
+  uint16_t origextralength;
+  uint8_t samplesize;
+  int packedlength;
+  int rv;
+
+  rv = ms3_readmsr (&msr, path, MSF_UNPACKDATA, 0);
+  CHECK (rv == MS_NOERROR, "ms3_readmsr() did not return expected MS_NOERROR");
+  CHECK (msr != NULL && msr->numsamples > 0, "ms3_readmsr() did not unpack samples");
+
+  if (rv != MS_NOERROR || msr == NULL || msr->numsamples <= 0)
+    goto cleanup;
+
+  origextralength = msr->extralength;
+
+  if (replace && msr->extra)
+  {
+    libmseed_memory.free (msr->extra);
+    msr->extra = NULL;
+    msr->extralength = 0;
+  }
+
+  rv = mseh_set_number (msr, "/FDSN/Time/Correction", &correction);
+  CHECK (rv == 0, "mseh_set_number() returned an error");
+  CHECK (msr->extralength != origextralength, "Extra header length did not change");
+
+  packedlength = msr3_repack_mseed3 (msr, buffer, sizeof (buffer), 0);
+  CHECK (packedlength > 0, "msr3_repack_mseed3() returned an error");
+
+  if (packedlength <= 0)
+    goto cleanup;
+
+  rv = msr3_parse (buffer, packedlength, &parsed, MSF_UNPACKDATA | MSF_VALIDATECRC, 0);
+  CHECK (rv == MS_NOERROR && parsed != NULL, "msr3_parse() of repacked record failed");
+
+  if (rv != MS_NOERROR || parsed == NULL)
+    goto cleanup;
+
+  CHECK (parsed->extralength == msr->extralength, "Repacked extra header length does not match");
+  CHECK (parsed->numsamples == msr->numsamples, "Repacked sample count does not match");
+
+  samplesize = ms_samplesize (msr->sampletype);
+  if (parsed->numsamples == msr->numsamples && parsed->sampletype == msr->sampletype)
+    CHECK (memcmp (parsed->datasamples, msr->datasamples,
+                   (size_t)msr->numsamples * samplesize) == 0,
+           "Repacked samples do not match original");
+
+cleanup:
+  msr3_free (&parsed);
+  ms3_readmsr (&msr, NULL, 0, 0);
+}
+
+TEST (repack, v3_extra_resize)
+{
+  /* Extra headers grow */
+  repack_extra_resize ("data/reference-testdata-int32.mseed3", 0);
+  repack_extra_resize ("data/reference-testdata-steim2.mseed3", 0);
+  repack_extra_resize ("data/reference-testdata-nsec.mseed3", 0);
+
+  /* Extra headers shrink */
+  repack_extra_resize ("data/reference-testdata-nsec.mseed3", 1);
+  repack_extra_resize ("data/reference-testdata-olden.mseed3", 1);
+}
+
 /* A miniSEED 2 header-only record has a data offset of 0, meaning no payload,
  * regardless of the encoding declared in Blockette 1000.  Repacking must not
  * carry any part of the record as encoded data. */

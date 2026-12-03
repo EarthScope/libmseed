@@ -1124,9 +1124,10 @@ error_return:
 /** ************************************************************************
  * @brief Determine the data payload bounds for a MS3Record
  *
- * Bounds are the starting offset in record and size.  For miniSEED
- * 2.x the raw record is expected to be located at the
- * ::MS3Record.record pointer.
+ * Bounds are the starting offset in record and size, determined from
+ * the raw record header, which is expected to be located at the
+ * ::MS3Record.record pointer.  Changes to ::MS3Record.extra do not
+ * affect the bounds.
  *
  * When the encoding is a fixed length per sample (text, integers,
  * or floats), calculate the data size based on the sample count and
@@ -1150,6 +1151,7 @@ msr3_data_bounds (const MS3Record *msr, uint32_t *dataoffset, uint32_t *datasize
   uint8_t nullframe[64] = {0};
   uint8_t samplebytes = 0;
   uint64_t rawsize;
+  int8_t swapflag;
 
   if (!msr || !msr->record || !dataoffset || !datasize)
   {
@@ -1162,8 +1164,19 @@ msr3_data_bounds (const MS3Record *msr, uint32_t *dataoffset, uint32_t *datasize
   /* Determine offset to data */
   if (msr->formatversion == 3)
   {
-    *dataoffset = MS3FSDH_LENGTH + *pMS3FSDH_SIDLENGTH (msr->record) + msr->extralength;
-    *datasize = msr->datalength;
+    /* miniSEED 3 is little endian */
+    swapflag = (ms_bigendianhost ()) ? 1 : 0;
+
+    *dataoffset = MS3FSDH_LENGTH + *pMS3FSDH_SIDLENGTH (msr->record) +
+                  HO2uP (pMS3FSDH_EXTRALENGTH (msr->record), swapflag);
+    *datasize = HO4uP (pMS3FSDH_DATALENGTH (msr->record), swapflag);
+
+    if ((uint64_t)*dataoffset + *datasize > (uint64_t)msr->reclen)
+    {
+      ms_log (2, "%s: Data offset (%u) and length (%u) exceed record length (%d)\n", msr->sid,
+              *dataoffset, *datasize, msr->reclen);
+      return MS_GENERROR;
+    }
   }
   else if (msr->formatversion == 2)
   {

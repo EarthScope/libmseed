@@ -1,3 +1,7 @@
+2026.336:
+  - Locate the miniSEED 3 data payload using lengths from the raw record header,
+    so records whose extra headers were changed are repacked and unpacked correctly.
+
 2026.322: v3.6.0
   - Add msr3_parse_next() to step through records in a buffer
   - Skip non-miniSEED data in mstl3_readbuffer() when MSF_SKIPNOTDATA is set
