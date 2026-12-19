@@ -1335,6 +1335,52 @@ msr3_unpack_data (MS3Record *msr, int8_t verbose)
     return MS_GENERROR;
   }
 
+  /* Reject a sample count that cannot be supported by the encoded payload
+   * before allocating the decoded sample buffer. Otherwise a small record
+   * with a forged sample count can request a multi-gigabyte allocation. */
+  {
+    uint64_t maxsamples = (uint64_t)msr->samplecnt;
+
+    switch ((uint8_t)msr->encoding)
+    {
+    case DE_TEXT:
+      maxsamples = datasize;
+      break;
+    case DE_INT16:
+    case DE_GEOSCOPE163:
+    case DE_GEOSCOPE164:
+    case DE_CDSN:
+    case DE_SRO:
+    case DE_DWWSSN:
+      maxsamples = datasize / 2;
+      break;
+    case DE_GEOSCOPE24:
+      maxsamples = datasize / 3;
+      break;
+    case DE_INT32:
+    case DE_FLOAT32:
+      maxsamples = datasize / 4;
+      break;
+    case DE_FLOAT64:
+      maxsamples = datasize / 8;
+      break;
+    case DE_STEIM1:
+      maxsamples = (datasize / 64) * 60;
+      break;
+    case DE_STEIM2:
+      maxsamples = (datasize / 64) * 105;
+      break;
+    }
+
+    if ((uint64_t)msr->samplecnt > maxsamples)
+    {
+      ms_log (2,
+              "%s: Sample count (%" PRId64 ") exceeds payload capacity (%" PRIu64 " samples)\n",
+              msr->sid, msr->samplecnt, maxsamples);
+      return MS_GENERROR;
+    }
+  }
+
   encoded = msr->record + dataoffset;
 
   /* Copy encoded data to aligned/malloc'd buffer if not aligned for sample size */
